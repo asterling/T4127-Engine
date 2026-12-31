@@ -6,13 +6,13 @@ Target the engine's 2026 employee source deductions for Québec employment, acro
 
 - Base is main at c38f968. Work on feature/quebec-payroll. Read this file, run `git status --short --branch` and `git log -5 --oneline`, then inspect any uncommitted work before continuing the first unfinished step. Commit only task files.
 - Existing unrelated work includes .gitignore, pyproject.toml and verify_ontario_payroll.py. Leave these and private payroll exports alone. The ignored CRA CSV cache is present locally.
-- Current step is 3. The coordinator owns this tracker and records decisions, evidence, verification and unresolved gaps at checkpoints.
+- Current step is 4. The coordinator owns this tracker and records decisions, evidence, verification and unresolved gaps at checkpoints.
 
 ## Plan and acceptance gates
 
 - [x] 1. Trace inputs, data and formulas. QC is absent from Province. CRA already supplies QPP, Québec EI, QPIP and federal abatement. The calculator assumes CPP and CRA provincial tables throughout.
 - [x] 2. Create the feature branch and checkpoint this plan.
-- [ ] 3. Establish baseline tests, verify effective 2026 CRA T4127 and Revenu Québec TP-1015.F formulas, rates, rounding, claim rules and reference cases.
+- [x] 3. Establish baseline tests, verify effective 2026 CRA T4127 and Revenu Québec TP-1015.F formulas, rates, rounding, claim rules and reference cases.
 - [ ] 4. Implement Québec income tax, QPP including second additional, reduced EI, QPIP and federal credits/abatement. Handle caps, YTD, overrides, bonus and separate tax rounding. Prevent unsupported inputs from silently returning incorrect amounts.
 - [ ] 5. Integrate Python, CLI, API, MCP, schema, province lists, table behavior and usage docs. Keep CRA-only downloads independent of QC.
 - [ ] 6. Test independent expected amounts, low and high income, bracket and cap transitions, all pay periods, claims, bonus and cross-interface consistency. Reconcile totals to cents. Check non-QC regressions.
@@ -21,3 +21,7 @@ Target the engine's 2026 employee source deductions for Québec employment, acro
 ## Evidence and handoff log
 
 - Initial inspection complete. No changes to calculation code yet.
+- Baseline at e9b2a92, after installing the optional API and MCP dependencies in .venv with mcp<2 (the repository imports FastMCP). 176 passed, 16 skipped for absent Ontario PDF reference data. Regenerated the ignored 2026 T4032ON reference JSON from official PDFs with PyMuPDF text extraction and the repository parser, 384 rows per table.
+- [T4127 122nd edition](https://www.canada.ca/content/dam/cra-arc/formspubs/pub/t4127-jan/t4127-01-26e.pdf), pp. 14–19, 27–30. Check F5Q, K2Q, T1, differential bonus and caps. [T4032QC](https://www.canada.ca/content/dam/cra-arc/migration/cra-arc/tx/bsnss/tpcs/pyrll/t4032/2026/t4032-qc-1-26e.pdf) A-8 and A-9 give weekly federal withholding of $95.01 and $150.19.
+- [TP-1015.F-V 2026-01](https://www.revenuquebec.ca/documents/en/formulaires/tp/TP-1015.F-V%282026-01%29.pdf) §§2.1, 3.1, 4.1 and appendices 1–3. Use regular remuneration and Method 2 for bonuses paid alongside wages. Both QPP components and QPIP have a one-cent minimum for positive deductions. Appendix 1 period 19 prints CSA $71.24. Appendix 3 inputs yield $71.23 by formula, with identical $438.32 withholding after the example's share credits. Follow the formula. Appendix 2 derives $676.49 tax on the bonus and supplies regular tax as an assumption.
+- Provincial formula and fixtures implemented, 16 focused tests passed. Interface work in progress separately. Next integrate federal and contribution calculations and run end-to-end checks. The official sources above are sufficient if temporary PDF copies no longer exist.
