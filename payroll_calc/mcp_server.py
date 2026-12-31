@@ -12,8 +12,14 @@ Usage:
 from decimal import Decimal
 from typing import Optional
 
-from mcp.server.fastmcp import FastMCP
+try:
+    from mcp.server.mcpserver import MCPServer
+except ModuleNotFoundError as exc:
+    if exc.name != "mcp.server.mcpserver":
+        raise
+    from mcp.server.fastmcp import FastMCP as MCPServer  # MCP 1.x
 
+from .api.serialization import period_deductions
 from .calculator import calculate
 from .config import Province, PayPeriod
 from .data.loader import load_cra_data
@@ -33,11 +39,12 @@ PROVINCE_NAMES = {
     "NU": "Nunavut",
     "ON": "Ontario",
     "PE": "Prince Edward Island",
+    "QC": "Quebec",
     "SK": "Saskatchewan",
     "YT": "Yukon",
 }
 
-server = FastMCP("T4127 Engine — Canadian Payroll Deductions Calculator")
+server = MCPServer("T4127 Engine — Canadian Payroll Deductions Calculator")
 
 
 def _to_decimal(value: Optional[float]) -> Optional[Decimal]:
@@ -46,23 +53,19 @@ def _to_decimal(value: Optional[float]) -> Optional[Decimal]:
     return Decimal(str(value))
 
 
-def _serialize_response(resp) -> dict:
+def _serialize_response(resp, province: Province) -> dict:
     """Convert DeductionResponse to a JSON-safe dict with string money values."""
-    return {
-        "federal_tax": str(resp.federal_tax),
-        "provincial_tax": str(resp.provincial_tax),
-        "total_tax": str(resp.total_tax),
-        "cpp": str(resp.cpp_total),
-        "cpp2": str(resp.cpp2),
-        "ei": str(resp.ei_premium),
-        "total_deductions": str(resp.total_deductions),
-        "bonus_tax": str(resp.bonus_tax) if resp.bonus_tax else None,
+    deductions = {
+        **period_deductions(resp, province),
         "annual_taxable_income": str(resp.annual_taxable_income),
         "basic_federal_tax": str(resp.basic_federal_tax),
         "annual_federal_tax": str(resp.annual_federal_tax),
         "basic_provincial_tax": str(resp.basic_provincial_tax),
         "annual_provincial_tax": str(resp.annual_provincial_tax),
     }
+    if province == Province.QC:
+        deductions["quebec_taxable_income"] = str(resp.quebec_taxable_income)
+    return deductions
 
 
 @server.tool()
@@ -86,38 +89,56 @@ def calculate_payroll_deductions(
     insurable_earnings: Optional[float] = None,
     dependants_for_reduction: float = 0,
     cpp_months: int = 12,
+    quebec_claim_amount: Optional[float] = None,
+    quebec_annual_deductions: float = 0,
+    quebec_additional_tax: float = 0,
+    ytd_qpp: float = 0,
+    ytd_qpp2: float = 0,
+    ytd_qpip: float = 0,
+    qpip_insurable_earnings: Optional[float] = None,
+    bonus_deductions: float = 0,
+    ytd_bonuses: float = 0,
+    ytd_bonus_deductions: float = 0,
 ) -> dict:
     """Calculate Canadian payroll deductions for a single pay period.
 
-    Computes federal tax, provincial tax, CPP, CPP2, and EI using the CRA's
-    T4127 formulas. Supports all provinces and territories except Quebec
-    provincial tax (Quebec uses separate Revenu Québec formulas).
+    Computes federal and provincial tax, EI and either CPP and CPP2 or
+    Québec QPP, QPP2 and QPIP under CRA T4127 and Revenu Québec TP-1015.F-V.
 
     Args:
-        gross_pay: Gross pay for the period in CAD (e.g., 1000.00)
-        province: Two-letter province code (AB, BC, MB, NB, NL, NS, NT, NU, ON, PE, SK, YT)
+        gross_pay: Gross pay in CAD, excluding the bonus in QC
+        province: Two-letter province code (AB, BC, MB, NB, NL, NS, NT, NU, ON, PE, QC, SK, YT)
         pay_period: Pay periods per year (52=weekly, 26=biweekly, 24=semi-monthly, 12=monthly)
         federal_claim_code: Federal TD1 claim code 0-10 (default 1 = basic personal amount)
-        provincial_claim_code: Provincial TD1 claim code 0-10 (default 1)
-        bonus: Bonus or retroactive pay this period (triggers differential tax method)
+        provincial_claim_code: Provincial TD1 code 0-10. QC accepts 0 (none) or 1 (basic or custom).
+        bonus: Bonus or retroactive pay this period. QC requires separate regular pay in gross_pay
         rpp_contributions: RPP/RRSP contributions per period
         union_dues: Union dues per period
         prescribed_zone: Annual prescribed northern zone deduction
-        annual_deductions: Other annual deductions (child care, support payments)
+        annual_deductions: Other annual deductions authorized by CRA
         additional_tax: Extra tax per period requested on TD1
         ytd_cpp: Year-to-date CPP contributions (for mid-year cap calculations)
         ytd_cpp2: Year-to-date CPP2 contributions
         ytd_ei: Year-to-date EI premiums
         ytd_pensionable: Year-to-date pensionable earnings
-        pensionable_earnings: Pensionable earnings for the period (defaults to gross_pay)
-        insurable_earnings: Insurable earnings for the period (defaults to gross_pay)
+        pensionable_earnings: Pensionable earnings for the period, including any QC bonus
+        insurable_earnings: EI insurable earnings for the period, including any QC bonus
         dependants_for_reduction: Ontario only — dependant amount for tax reduction
-        cpp_months: Months CPP required, 1-12 (for employees turning 18 or 70 mid-year)
+        cpp_months: Months of CPP or QPP coverage, 1-12
+        quebec_claim_amount: QC only, annual TP-1015.3-V line 10 claim amount overriding code 1
+        quebec_annual_deductions: QC only, annual Québec deductions (J + J1)
+        quebec_additional_tax: QC only, additional provincial tax per period
+        ytd_qpp: QC only, year-to-date QPP contributions excluding QPP2
+        ytd_qpp2: QC only, year-to-date QPP2 contributions
+        ytd_qpip: QC only, year-to-date employee QPIP premiums
+        qpip_insurable_earnings: QC only, QPIP earnings this period including any bonus
+        bonus_deductions: QC only, deductions on this bonus only, excluding QPP
+        ytd_bonuses: QC only, gross bonuses paid earlier this year
+        ytd_bonus_deductions: QC only, deductions on prior bonuses including enhanced QPP
 
     Returns:
-        Dict with per-period deductions (federal_tax, provincial_tax, cpp, ei,
-        total_deductions) and annual breakdown. All monetary values as strings
-        for exact decimal precision.
+        Per-period deductions and annual breakdown, with monetary values as
+        strings for exact decimal precision.
     """
     province_str = province.upper()
     try:
@@ -131,38 +152,48 @@ def calculate_payroll_deductions(
     except ValueError:
         return {"error": f"Invalid pay period {pay_period}. Valid: 52, 26, 24, 12"}
 
-    req = DeductionRequest(
-        province=prov,
-        pay_period=pp,
-        gross_pay=Decimal(str(gross_pay)),
-        federal_claim_code=federal_claim_code,
-        provincial_claim_code=provincial_claim_code,
-        bonus=Decimal(str(bonus)),
-        rpp_contributions=Decimal(str(rpp_contributions)),
-        union_dues=Decimal(str(union_dues)),
-        prescribed_zone=Decimal(str(prescribed_zone)),
-        annual_deductions=Decimal(str(annual_deductions)),
-        additional_tax=Decimal(str(additional_tax)),
-        ytd_cpp=Decimal(str(ytd_cpp)),
-        ytd_cpp2=Decimal(str(ytd_cpp2)),
-        ytd_ei=Decimal(str(ytd_ei)),
-        ytd_pensionable=Decimal(str(ytd_pensionable)),
-        pensionable_earnings=_to_decimal(pensionable_earnings),
-        insurable_earnings=_to_decimal(insurable_earnings),
-        dependants_for_reduction=Decimal(str(dependants_for_reduction)),
-        cpp_months=cpp_months,
-    )
+    try:
+        req = DeductionRequest(
+            province=prov,
+            pay_period=pp,
+            gross_pay=Decimal(str(gross_pay)),
+            federal_claim_code=federal_claim_code,
+            provincial_claim_code=provincial_claim_code,
+            bonus=Decimal(str(bonus)),
+            rpp_contributions=Decimal(str(rpp_contributions)),
+            union_dues=Decimal(str(union_dues)),
+            prescribed_zone=Decimal(str(prescribed_zone)),
+            annual_deductions=Decimal(str(annual_deductions)),
+            additional_tax=Decimal(str(additional_tax)),
+            ytd_cpp=Decimal(str(ytd_cpp)),
+            ytd_cpp2=Decimal(str(ytd_cpp2)),
+            ytd_ei=Decimal(str(ytd_ei)),
+            ytd_pensionable=Decimal(str(ytd_pensionable)),
+            pensionable_earnings=_to_decimal(pensionable_earnings),
+            insurable_earnings=_to_decimal(insurable_earnings),
+            dependants_for_reduction=Decimal(str(dependants_for_reduction)),
+            cpp_months=cpp_months,
+            quebec_claim_amount=_to_decimal(quebec_claim_amount),
+            quebec_annual_deductions=Decimal(str(quebec_annual_deductions)),
+            quebec_additional_tax=Decimal(str(quebec_additional_tax)),
+            ytd_qpp=Decimal(str(ytd_qpp)),
+            ytd_qpp2=Decimal(str(ytd_qpp2)),
+            ytd_qpip=Decimal(str(ytd_qpip)),
+            qpip_insurable_earnings=_to_decimal(qpip_insurable_earnings),
+            bonus_deductions=Decimal(str(bonus_deductions)),
+            ytd_bonuses=Decimal(str(ytd_bonuses)),
+            ytd_bonus_deductions=Decimal(str(ytd_bonus_deductions)),
+        )
+    except ValueError as exc:
+        return {"error": str(exc)}
 
     result = calculate(req, _cra)
-    return _serialize_response(result)
+    return _serialize_response(result, prov)
 
 
 @server.tool()
 def list_provinces() -> list[dict]:
     """List the Canadian provinces and territories supported by the calculator.
-
-    Quebec is excluded because it administers its own provincial tax through
-    Revenu Québec using separate formulas (TP-1015.3).
 
     Returns:
         List of dicts with 'code' and 'name' for each supported province.

@@ -9,7 +9,6 @@ import pytest
 from payroll_calc.mcp_server import (
     calculate_payroll_deductions,
     list_provinces,
-    _serialize_response,
     PROVINCE_NAMES,
 )
 
@@ -46,8 +45,10 @@ class TestCalculateBasic:
             if val is not None:
                 assert isinstance(val, str), f"{key} should be str, got {type(val)}"
 
-    def test_decimal_precision_two_places(self):
-        result = calculate_payroll_deductions(gross_pay=1234.56, province="ON", pay_period=52)
+    @pytest.mark.parametrize("province", ["ON", "QC"])
+    def test_decimal_precision_two_places(self, province):
+        result = calculate_payroll_deductions(gross_pay=1234.56, province=province, pay_period=52)
+        assert "error" not in result
         for key, val in result.items():
             if val is not None:
                 assert "." in val, f"{key} missing decimal point"
@@ -55,14 +56,14 @@ class TestCalculateBasic:
 
 
 class TestCalculateAllProvinces:
-    @pytest.mark.parametrize("prov", ["AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "SK", "YT"])
+    @pytest.mark.parametrize("prov", ["AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "QC", "SK", "YT"])
     def test_province_returns_deductions(self, prov):
         result = calculate_payroll_deductions(gross_pay=2000, province=prov, pay_period=52)
         assert "error" not in result
         assert float(result["total_deductions"]) > 0
         assert float(result["federal_tax"]) > 0
 
-    @pytest.mark.parametrize("prov", ["AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "SK", "YT"])
+    @pytest.mark.parametrize("prov", ["AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "QC", "SK", "YT"])
     def test_province_monthly(self, prov):
         result = calculate_payroll_deductions(gross_pay=8000, province=prov, pay_period=12)
         assert "error" not in result
@@ -179,18 +180,49 @@ class TestCalculateErrors:
         assert "error" in result
         assert "Invalid pay period" in result["error"]
 
-    def test_quebec_not_supported(self):
-        result = calculate_payroll_deductions(gross_pay=1000, province="QC", pay_period=52)
+    def test_invalid_quebec_claim(self):
+        result = calculate_payroll_deductions(gross_pay=1000, province="QC", pay_period=52,
+                                              provincial_claim_code=2)
         assert "error" in result
+
+
+class TestCalculateQuebec:
+    def test_quebec_contributions_and_caps(self):
+        result = calculate_payroll_deductions(
+            gross_pay=1000, province="qc", pay_period=52, ytd_qpp=4479.30,
+            ytd_pensionable=84000, ytd_qpp2=376, ytd_qpip=442.80, ytd_ei=895.7,
+        )
+        assert Decimal(result["cpp"]) == Decimal(result["qpp"]) == Decimal(result["ei"]) == 0
+        assert result["qpp2"] == "40.00"
+        assert result["qpip"] == "0.10"
+        assert Decimal(result["quebec_taxable_income"]) > 0
+
+    def test_quebec_inputs_match_python(self):
+        from payroll_calc.calculator import calculate
+        from payroll_calc.data.loader import load_cra_data
+        from payroll_calc.models import DeductionRequest
+
+        args = dict(
+            gross_pay=2500, province="QC", pay_period=26, bonus=700,
+            quebec_claim_amount=20300, quebec_annual_deductions=150,
+            quebec_additional_tax=20.25, qpip_insurable_earnings=3300,
+            bonus_deductions=100, ytd_bonuses=1500, ytd_bonus_deductions=50,
+        )
+        result = calculate_payroll_deductions(**args)
+        expected = calculate(DeductionRequest(**args), load_cra_data())
+        for field in ("federal_tax", "provincial_tax", "quebec_taxable_income",
+                      "federal_bonus_tax", "quebec_bonus_tax", "bonus_tax", "total_deductions"):
+            assert result[field] == str(getattr(expected, field))
+        assert result["qpip"] == str(expected.qpip_premium)
 
 
 # ── list_provinces ───────────────────────────────────────────────────
 
 
 class TestListProvinces:
-    def test_returns_12_provinces(self):
+    def test_returns_13_provinces(self):
         result = list_provinces()
-        assert len(result) == 12
+        assert len(result) == 13
 
     def test_each_has_code_and_name(self):
         for p in list_provinces():
@@ -203,9 +235,9 @@ class TestListProvinces:
         codes = [p["code"] for p in list_provinces()]
         assert "ON" in codes
 
-    def test_excludes_quebec(self):
+    def test_includes_quebec(self):
         codes = [p["code"] for p in list_provinces()]
-        assert "QC" not in codes
+        assert "QC" in codes
 
     def test_all_province_enum_values_present(self):
         from payroll_calc.config import Province
@@ -256,7 +288,7 @@ class TestOpenAiSchema:
 
     def test_province_enum_values(self, schema):
         props = schema[0]["function"]["parameters"]["properties"]
-        assert set(props["province"]["enum"]) == {"AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "SK", "YT"}
+        assert set(props["province"]["enum"]) == {"AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "QC", "SK", "YT"}
 
     def test_pay_period_enum_values(self, schema):
         props = schema[0]["function"]["parameters"]["properties"]
@@ -272,7 +304,10 @@ class TestOpenAiSchema:
 
     def test_schema_params_match_mcp_tool(self, schema):
         """Verify the OpenAI schema parameter names match the MCP tool function."""
+        from payroll_calc.models import DeductionRequest
+
         schema_params = set(schema[0]["function"]["parameters"]["properties"].keys())
+        assert schema_params == set(DeductionRequest.model_fields)
         # Get the MCP tool function parameter names (skip 'self' if present)
         import inspect
         sig = inspect.signature(calculate_payroll_deductions)

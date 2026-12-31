@@ -200,7 +200,7 @@ def _calculate_quebec(req: DeductionRequest, cra: CraData) -> DeductionResponse:
         else:
             _, without_bonus = federal_tax(before, req.ytd_bonuses)
             _, with_bonus = federal_tax(after, req.ytd_bonuses, req.bonus)
-            federal_bonus = calc_bonus_tax(with_bonus, without_bonus)
+            federal_bonus = round_tax(calc_bonus_tax(with_bonus, without_bonus))
 
     total_tax = federal + provincial
     bonus_tax = federal_bonus + qc_bonus

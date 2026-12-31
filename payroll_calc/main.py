@@ -16,8 +16,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="CRA Payroll Deductions Calculator",
-    description="Canadian payroll deductions calculator implementing T4127 (122nd Edition, Jan 2026)",
+    title="Canadian Payroll Deductions Calculator",
+    description="Employee deductions under CRA T4127 and Revenu Québec TP-1015.F-V (2026)",
     version="1.0.0",
     lifespan=lifespan,
 )

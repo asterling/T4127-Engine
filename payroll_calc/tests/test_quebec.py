@@ -152,3 +152,42 @@ def test_bonus_rate_and_regular_credits_are_separate(cra):
 def test_invalid_combinations_fail_closed(overrides):
     with pytest.raises(ValidationError):
         DeductionRequest(**(dict(province="QC", pay_period=26, gross_pay=1000) | overrides))
+
+
+@pytest.mark.parametrize("threshold,lower,upper", [
+    (58523, "0.14", "0.205"), (117045, "0.205", "0.26"),
+    (181440, "0.26", "0.29"), (258482, "0.29", "0.33"),
+])
+def test_t4032qc_chart_1_inclusive_upper_limits(cra, threshold, lower, upper):
+    from payroll_calc.formulas.federal_tax import calc_t3
+
+    def tax(income):
+        return calc_t3(income, cra.federal.brackets, D(0), D(0))
+
+    cent = D("0.01")
+    assert tax(threshold) - tax(threshold - cent) == cent * D(lower)
+    assert tax(threshold + 2 * cent) - tax(threshold + cent) == cent * D(upper)
+
+
+def test_high_income_basic_federal_claim_is_reduced(cra):
+    no_claim = pay(cra, 25000, 12, federal_claim_code=0)
+    basic = pay(cra, 25000, 12)
+    assert no_claim.basic_federal_tax - basic.basic_federal_tax == D("14829") * D("0.14")
+
+
+def test_rate_download_uses_the_loaders_year_and_location(tmp_path, monkeypatch):
+    from payroll_calc import download_cra
+    from payroll_calc.config import CRA_DATA_PATH
+
+    assert download_cra.CRA_DATA_PATH == CRA_DATA_PATH
+    monkeypatch.setattr(download_cra, "CRA_DATA_PATH", tmp_path / "csvs")
+
+    def copy_csv(url, dest):
+        if dest.suffix == ".csv":
+            assert url.endswith("/" + dest.name)
+            dest.write_bytes((CRA_DATA_PATH / dest.name).read_bytes())
+        return True
+
+    monkeypatch.setattr(download_cra, "download_file", copy_csv)
+    assert download_cra.download_all()
+    assert pay(load_cra_data(tmp_path / "csvs"), 1000).total_deductions == D("227.48")

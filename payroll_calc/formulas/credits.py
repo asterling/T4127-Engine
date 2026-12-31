@@ -4,11 +4,11 @@ From T4127 Steps 2-5.
 """
 
 from decimal import Decimal
-from typing import Optional
 
 from ..data.schema import CraData, CppParams, EiParams, ClaimCode
 from ..models import DeductionRequest
-from ..rounding import round_tax, round_quebec_contribution
+from ..rounding import round_tax
+from .quebec import calc_qpip_period
 
 ZERO = Decimal(0)
 
@@ -145,7 +145,8 @@ def calc_k2q(
         employment = min(ei.max_employee_premium, max(req.ytd_ei, projected))
 
     # K2Q uses eligible earnings times the rate before premium rounding.
-    if req.ytd_qpip + round_quebec_contribution((regular_eligible + bonus) * qpip.employee_rate) >= qpip.max_employee_premium:
+    paid = calc_qpip_period(regular_eligible + bonus, qpip, req.ytd_qpip)
+    if req.ytd_qpip + paid >= qpip.max_employee_premium:
         parental = qpip.max_employee_premium
     else:
         projected = (P * regular_eligible + prior_bonuses + bonus) * qpip.employee_rate

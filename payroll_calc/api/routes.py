@@ -20,7 +20,7 @@ def set_cra_data(cra: CraData):
     _cra = cra
 
 
-@router.post("/calculate", response_model=DeductionResponse)
+@router.post("/calculate", response_model=DeductionResponse, response_model_exclude_unset=True)
 def calculate_deductions(req: DeductionRequest):
     """Calculate payroll deductions for a single pay period."""
     return calculate(req, _cra)
@@ -35,7 +35,10 @@ def get_t4032_table(province: Province, pay_period: PayPeriod, table_type: str):
     if table_type not in ("federal", "provincial"):
         raise HTTPException(400, "table_type must be 'federal' or 'provincial'")
 
-    csv_content = generate_t4032_table(province, pay_period, _cra, table_type)
+    try:
+        csv_content = generate_t4032_table(province, pay_period, _cra, table_type)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
     return PlainTextResponse(
         content=csv_content,
         media_type="text/csv",
@@ -59,6 +62,11 @@ def get_claim_codes(jurisdiction: str):
         codes = _cra.federal_claim_codes
     else:
         province_code = jurisdiction.upper()
+        if province_code == Province.QC:
+            raise HTTPException(
+                400, "Québec uses TP-1015.3-V. Use provincial_claim_code 0 for no claim, "
+                "1 for the basic amount, or 1 with quebec_claim_amount for a custom amount."
+            )
         if province_code not in _cra.provincial_claim_codes:
             raise HTTPException(404, f"Unknown jurisdiction: {jurisdiction}")
         codes = _cra.provincial_claim_codes[province_code]

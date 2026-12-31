@@ -68,6 +68,16 @@ class DeductionRequest(BaseModel):
     ytd_bonuses: Decimal = ZERO
     ytd_bonus_deductions: Decimal = Field(default=ZERO, description="Includes prior additional QPP on bonuses")
 
+    @model_validator(mode="before")
+    @classmethod
+    def check_quebec_fields(cls, data):
+        """Reject misspelled deductions instead of silently using zero."""
+        if isinstance(data, dict) and data.get("province") == Province.QC:
+            unknown = data.keys() - cls.model_fields.keys()
+            if unknown:
+                raise ValueError(f"Unknown Québec payroll fields: {', '.join(sorted(unknown))}")
+        return data
+
     @model_validator(mode="after")
     def validate_quebec(self):
         """Do not silently apply another jurisdiction's claims or contribution history."""
@@ -93,7 +103,9 @@ class DeductionRequest(BaseModel):
             if isinstance(value, Decimal):
                 # Leave room in the Decimal context for annualization and rate products.
                 if value < ZERO or value.adjusted() >= 18 or value != round_tax(value):
-                    raise ValueError(f"{name} must be a non-negative CAD amount below 10^18 with at most two decimal places")
+                    raise ValueError(
+                        f"{name} must be non-negative with at most 18 integer digits and two decimal places"
+                    )
         if self.bonus_deductions > self.bonus or self.ytd_bonus_deductions > self.ytd_bonuses:
             raise ValueError("Bonus deductions cannot exceed the corresponding bonus")
         if self.bonus:

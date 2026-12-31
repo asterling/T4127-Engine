@@ -3,18 +3,18 @@
     "type": "function",
     "function": {
       "name": "calculate_payroll_deductions",
-      "description": "Calculate Canadian payroll deductions (federal tax, provincial tax, CPP, CPP2, EI) for a single pay period using CRA T4127 formulas. Covers all provinces and territories except Quebec provincial tax. Returns per-period deduction amounts and annual breakdown. All monetary values in CAD.",
+      "description": "Calculate Canadian employee deductions for one pay period under CRA T4127 and Revenu Québec TP-1015.F-V. Includes federal and provincial tax, EI, and either CPP and CPP2 or Québec QPP, QPP2 and QPIP. Returns per-period deduction amounts and annual breakdown. All monetary values in CAD.",
       "parameters": {
         "type": "object",
         "required": ["gross_pay", "province", "pay_period"],
         "properties": {
           "gross_pay": {
             "type": "number",
-            "description": "Gross remuneration for the pay period in CAD (e.g., 1000.00)"
+            "description": "Gross remuneration for the pay period in CAD. Exclude the bonus in QC."
           },
           "province": {
             "type": "string",
-            "enum": ["AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "SK", "YT"],
+            "enum": ["AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "QC", "SK", "YT"],
             "description": "Two-letter Canadian province/territory code"
           },
           "pay_period": {
@@ -27,19 +27,19 @@
             "minimum": 0,
             "maximum": 10,
             "default": 1,
-            "description": "Federal TD1 claim code (0=no personal credits, 1=basic personal amount $16,452, 2-10=higher claim amounts)"
+            "description": "Federal TD1 claim code (0=no personal credits, 1=basic personal amount, income-adjusted in QC, 2-10=higher claim amounts)"
           },
           "provincial_claim_code": {
             "type": "integer",
             "minimum": 0,
             "maximum": 10,
             "default": 1,
-            "description": "Provincial TD1 claim code (0=no personal credits, 1=basic personal amount)"
+            "description": "Provincial TD1 claim code. QC accepts 0 for no claim or 1 for the basic or custom amount."
           },
           "bonus": {
             "type": "number",
             "default": 0,
-            "description": "Bonus or retroactive pay included this period. Triggers the T4127 differential tax method (TB formula)."
+            "description": "Bonus or retroactive pay this period. QC requires separate regular pay in gross_pay."
           },
           "rpp_contributions": {
             "type": "number",
@@ -79,22 +79,22 @@
           "ytd_ei": {
             "type": "number",
             "default": 0,
-            "description": "Year-to-date EI premiums already deducted. Used to calculate remaining EI owing (annual max $1,123.07 for 2026)."
+            "description": "Year-to-date EI premiums already deducted. Used to calculate remaining EI owing (2026 maximum $895.70 in Québec, $1,123.07 elsewhere)."
           },
           "ytd_pensionable": {
             "type": "number",
             "default": 0,
-            "description": "Year-to-date pensionable earnings. Used for CPP2 second ceiling calculations."
+            "description": "Year-to-date pensionable earnings. Used for CPP2 or QPP2 calculations."
           },
           "pensionable_earnings": {
             "type": ["number", "null"],
             "default": null,
-            "description": "Pensionable earnings for this period. Defaults to gross_pay if not specified."
+            "description": "Pensionable earnings for this period. Defaults to gross_pay plus any QC bonus."
           },
           "insurable_earnings": {
             "type": ["number", "null"],
             "default": null,
-            "description": "Insurable earnings for this period. Defaults to gross_pay if not specified."
+            "description": "EI insurable earnings for this period. Defaults to gross_pay plus any QC bonus."
           },
           "dependants_for_reduction": {
             "type": "number",
@@ -106,7 +106,67 @@
             "minimum": 1,
             "maximum": 12,
             "default": 12,
-            "description": "Number of months CPP contributions are required (less than 12 for employees turning 18 or 70 mid-year)"
+            "description": "Number of months CPP or QPP contributions are required."
+          },
+          "quebec_claim_amount": {
+            "type": ["number", "null"],
+            "minimum": 0,
+            "default": null,
+            "description": "QC only. Annual TP-1015.3-V line 10 claim amount overriding code 1."
+          },
+          "quebec_annual_deductions": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0,
+            "description": "QC only. Annual Québec deductions (J + J1)."
+          },
+          "quebec_additional_tax": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0,
+            "description": "QC only. Additional Québec tax per period."
+          },
+          "ytd_qpp": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0,
+            "description": "QC only. Year-to-date QPP contributions excluding QPP2."
+          },
+          "ytd_qpp2": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0,
+            "description": "QC only. Year-to-date QPP2 contributions."
+          },
+          "ytd_qpip": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0,
+            "description": "QC only. Year-to-date employee QPIP premiums."
+          },
+          "qpip_insurable_earnings": {
+            "type": ["number", "null"],
+            "minimum": 0,
+            "default": null,
+            "description": "QC only. QPIP earnings this period, including any bonus."
+          },
+          "bonus_deductions": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0,
+            "description": "QC only. Deductions on this bonus only, excluding QPP."
+          },
+          "ytd_bonuses": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0,
+            "description": "QC only. Gross bonuses paid earlier this year."
+          },
+          "ytd_bonus_deductions": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0,
+            "description": "QC only. Deductions on prior bonuses including enhanced QPP."
           }
         },
         "additionalProperties": false
@@ -117,7 +177,7 @@
     "type": "function",
     "function": {
       "name": "list_provinces",
-      "description": "List the Canadian provinces and territories supported by the payroll deductions calculator. Quebec is excluded because it administers its own provincial tax through Revenu Québec.",
+      "description": "List the Canadian provinces and territories supported by the payroll deductions calculator.",
       "parameters": {
         "type": "object",
         "properties": {},
