@@ -6,7 +6,7 @@ Target the engine's 2026 employee source deductions for Québec employment, acro
 
 - Base is main at c38f968. Work on feature/quebec-payroll. Read this file, run `git status --short --branch` and `git log -5 --oneline`, then inspect any uncommitted work before continuing the first unfinished step. Commit only task files.
 - Existing unrelated work includes .gitignore, pyproject.toml and verify_ontario_payroll.py. Leave these and private payroll exports alone. The ignored CRA CSV cache is present locally.
-- All seven steps are complete. The last code checkpoint is 7fac1ab. The following tracker-only commit records verification. Work is local, with no publish or merge.
+- All seven steps are complete. The last code checkpoint is 7fac1ab. The later documentation and evidence commits record verification. Work is local, with no publish or merge.
 
 ## Plan and acceptance gates
 
@@ -39,6 +39,38 @@ Target the engine's 2026 employee source deductions for Québec employment, acro
 
 ## Verification limits
 
-- Compared with published 2026 formulas and worked examples. No live WebRAS or PDOC comparison was performed. T4032 and TP-1015.TI are lookup tables and can differ from exact-pay formulas.
+- Compared with published 2026 formulas and worked examples. Live WebRAS and PDOC checks were performed separately below. T4032 and TP-1015.TI are lookup tables and can differ from exact-pay formulas.
 - Appendix 2 supplies $154.89 as the employee's existing regular withholding. With the default claim the engine computes $154.61 for the current regular wages. Only the derived $676.49 bonus withholding is used as a reference for the bonus, not the combined amount.
 - The public calculation covers regular wages and fully pensionable and insurable bonuses paid with them. It assumes a single Québec employer and complete user-supplied history. Separate bonus cheques, special exemptions, labour fund credits, cross-province transfers, employer costs and RL-1 filing remain outside scope. Revalidate against the new editions before changing tax years.
+
+## Live verification on 2026-12-31
+
+Checked the implementation at 3789dfa with synthetic values only. [Download the field-level results](quebec-verification-2026.csv). Each source row reports displayed CAD amounts. Blank cells mean unavailable or inapplicable. A positive delta means the external net was higher. Total minus components measures whether the source's displayed deductions add up to its displayed total.
+
+### How to reproduce
+
+- The existing [PDOC Selenium helper](payroll_calc/pdoc_query.py) opens Chrome, submits the salary wizard with a fixed date and basic claims, extracts the last currency value from each matching line and compares the result with Python. It omits QC, reads CPP fields, returns zero for absent labels and permits one cent of difference. Its success label cannot establish an exact Québec match. [The table tests](payroll_calc/tests/test_t4032_exhaustive.py) instead compare against downloaded Ontario PDF rows using tolerances.
+- For this check, the calculator forms were driven directly in an incognito browser. Checked year, jurisdiction, frequency and gross on the results, read the employee amounts separately from rates and employer amounts, then compared with `calculate(DeductionRequest(...), load_cra_data())` using exact Decimal cents. No scraper or payroll code changed.
+- For cases 1–4 draw one gross per frequency in order 52, 26, 24, 12 using one Python `Random(41272026)` instance and `randint(2400000 // P, 6800000 // P) / 100`. For cases 5–8 repeat with `Random(41272027)` and `randint(75000 // P + 1, 172000 // P)` for whole dollars. Actual inputs are in the CSV. Use the 2026 salary option, Québec employment, 12 pensionable months, no bonus, no exemptions, no voluntary deductions, federal $16,452 and Québec $18,952 basic claims. First period, no prior amounts. PDOC date 2026-01-15. WebRAS employer payroll $100,000, private sector, no reduced rate or exemption. Employer results are excluded.
+- Case 9 reuses case 6 for pay 20 on 2026-10-08. YTD wages and pensionable earnings $71,611, QPP $4,350.43, QPP2 $0, QPIP $307.99 and EI $895.70. PDOC requires EI-insurable YTD capped at $68,900 and an empty field for zero QPP2. Reproduce locally with `python -m payroll_calc calculate --province QC --period 26 --gross 3769 --ytd-pensionable 71611 --ytd-qpp 4350.43 --ytd-qpp2 0 --ytd-ei 895.70 --ytd-qpip 307.99 --json`.
+
+### Sources and results
+
+| Calculator | Scope | Observed comparisons |
+|---|---|---|
+| [CRA PDOC](https://apps.cra-arc.gc.ca/ebci/rhpd/beta/entry/en) | Federal tax, QPP, QPP2 and EI | 36 of 36 exact. Its displayed net excludes Québec tax and QPIP. |
+| [Revenu Québec WebRAS](https://www.revenuquebec.ca/en/online-services/tools/webras/) | Québec tax, QPP, QPP2 and QPIP | 34 of 36 exact. Two differences of $0.01. |
+| [Impôt.net](https://www.impot.net/fr/entreprises/das/) | Both taxes, combined QPP, EI and QPIP | 43 of 45 components exact. Net matched in four cases. Displayed components differed from the displayed total by one cent in cases 1, 4, 6, 7 and 8. |
+| [PaycheckGuru](https://paycheckguru.com/payroll-calculator/) | 2026 Québec annual salary, whole-dollar per-pay display | Cases 5–8. Net was $26.45 to $101.80 lower. Its displayed QPP differs substantially from the first-pay amount. Treat as an estimate. |
+| [CalculConversion](https://www.calculconversion.com/calcul-salaire-brut-net-quebec.html) | 2026 salaried annual net divided by pay frequency | Cases 1–4. Net was $12.81 to $76.95 lower. Annual estimates are not payroll verification. |
+| [PaymentEvolution](https://calc.paymentevolution.com/PayrollCalculator) | Payroll calculator | Results gated by email. No email submitted or result counted. |
+
+Reconstructed full net uses PDOC federal tax and EI plus WebRAS Québec tax, QPP, QPP2 and QPIP. Seven of nine match exactly. Two differ by $0.01 each. The official checks overlap on QPP and QPP2. No single site reported this reconstructed net.
+
+### Differences to retain for review
+
+1. Case 7, $3,848 semi-monthly. WebRAS and Impôt.net show $488.85 Québec tax versus $488.84 in the engine. Using $60.42 for the workers' deduction and $37.02 for additional QPP gives $488.844733 before annual tax rounding. Retaining $1,450 ÷ 24 without rounding and keeping $37.02 gives $488.845367. That reproduces the difference but does not establish the calculators' internal method. Review the intermediate rounding policy before any change.
+2. Case 8, $8,830 monthly. WebRAS shows $537.91 QPP. PDOC, Impôt.net and the engine show $537.92. TP-1015.F-V §3.1 truncates the exemption to $291.66, giving ($8,830 − $291.66) × 0.063 = $537.91542, which rounds to $537.92. Revenu Québec says its published formulas take precedence over WebRAS.
+3. Case 9, the QPP2 transition. Impôt.net shows $418.86 federal tax versus $410.56 for PDOC and the engine. Both official tools confirm $128.87 QPP and $31.20 QPP2. Official combined net and engine net are $2,693.01. Impôt.net gives $2,684.71. The cause of its $8.30 variance is unverified.
+
+These are sampled ordinary wages. The live checks do not establish results for bonuses, non-basic claims, transfers or every rate boundary.
