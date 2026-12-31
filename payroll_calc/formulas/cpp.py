@@ -3,7 +3,7 @@
 from decimal import Decimal
 
 from ..data.schema import CppParams
-from ..rounding import round_tax, truncate_2dp
+from ..rounding import round_tax, round_quebec_contribution, truncate_2dp
 
 ZERO = Decimal(0)
 TWELVE = Decimal(12)
@@ -37,11 +37,14 @@ def calc_cpp_period(
 
     # Total contribution (base + first additional combined)
     max_annual = cpp.max_total * (pm / TWELVE)
+    if cpp.is_qpp:
+        # Round the prorated cap once so a fraction cannot recur every pay.
+        max_annual = round_tax(cpp.max_total * pm / TWELVE)
     C = min(
         max(ZERO, max_annual - D),
         max(ZERO, cpp.total_rate * (pi - basic_exemption_period)),
     )
-    C = round_tax(C)
+    C = round_quebec_contribution(C) if cpp.is_qpp else round_tax(C)
 
     # Base portion for K2 credit: C * (base_rate / total_rate)
     # T4127: "no rounding on this division"
@@ -80,13 +83,13 @@ def calc_cpp2_period(
 
     max_annual_c2 = cpp.max_second_additional * (pm / TWELVE)
 
+    if cpp.is_qpp:
+        max_annual_c2 = round_tax(cpp.max_second_additional * pm / TWELVE)
     C2 = min(
         max(ZERO, max_annual_c2 - D2),
         max(ZERO, (piytd + pi - W) * cpp.second_additional_rate),
     )
-    C2 = round_tax(C2)
-
-    return C2
+    return round_quebec_contribution(C2) if cpp.is_qpp else round_tax(C2)
 
 
 def calc_f5(C: Decimal, C2: Decimal, cpp: CppParams) -> Decimal:

@@ -7,7 +7,8 @@ from decimal import Decimal
 from typing import Optional
 
 from ..data.schema import CraData, CppParams, EiParams, ClaimCode
-from ..rounding import round_tax
+from ..models import DeductionRequest
+from ..rounding import round_tax, round_quebec_contribution
 
 ZERO = Decimal(0)
 
@@ -108,3 +109,46 @@ def calc_k5p_alberta(k1p: Decimal, k2p: Decimal) -> Decimal:
     K5P = max(0, (K1P + K2P - $4,896) × 0.25)
     """
     return max(ZERO, (k1p + k2p - Decimal("4896")) * Decimal("0.25"))
+
+
+def calc_k2q(
+    req: DeductionRequest,
+    cra: CraData,
+    regular_qpp: Decimal,
+    regular_ei: Decimal,
+    regular_eligible: Decimal,
+    *,
+    prior_bonuses: Decimal = ZERO,
+    bonus: Decimal = ZERO,
+    bonus_qpp: Decimal = ZERO,
+    bonus_ei: Decimal = ZERO,
+) -> Decimal:
+    """T4127 pp. 15–19. Annualize regular pay and count bonus premiums once.
+
+    Retain the annual credit on and after the pay that reaches each cap.
+    QPP2 and the first additional QPP amount are deductions, not credits.
+    """
+    qpp, ei, qpip = cra.qpp, cra.ei_qc, cra.qpip
+    P = req.pay_period.value
+    ratio = qpp.base_rate / qpp.total_rate
+    max_base = qpp.max_base * req.cpp_months / 12
+    if req.ytd_qpp + regular_qpp + bonus_qpp >= round_tax(qpp.max_total * req.cpp_months / 12):
+        base = max_base
+    else:
+        projected = P * round_tax(regular_qpp * ratio) + prior_bonuses * qpp.base_rate + bonus_qpp * ratio
+        base = min(max_base, max(req.ytd_qpp * ratio, projected))
+
+    if req.ytd_ei + regular_ei + bonus_ei >= ei.max_employee_premium:
+        employment = ei.max_employee_premium
+    else:
+        projected = P * regular_ei + prior_bonuses * ei.employee_rate + bonus_ei
+        employment = min(ei.max_employee_premium, max(req.ytd_ei, projected))
+
+    # K2Q uses eligible earnings times the rate before premium rounding.
+    if req.ytd_qpip + round_quebec_contribution((regular_eligible + bonus) * qpip.employee_rate) >= qpip.max_employee_premium:
+        parental = qpip.max_employee_premium
+    else:
+        projected = (P * regular_eligible + prior_bonuses + bonus) * qpip.employee_rate
+        parental = min(qpip.max_employee_premium, max(req.ytd_qpip, projected))
+
+    return round_tax(cra.federal.brackets[0].rate * (base + employment + parental))

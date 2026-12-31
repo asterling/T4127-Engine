@@ -24,3 +24,8 @@ def truncate_2dp(value: Decimal) -> Decimal:
     Used for CPP basic exemption per period.
     """
     return value.quantize(TWO_PLACES, rounding=ROUND_DOWN)
+
+
+def round_quebec_contribution(value: Decimal) -> Decimal:
+    """TP-1015.F-V §§3.1, 4.1 require at least a cent for positive QPP/QPIP."""
+    return max(TWO_PLACES, round_tax(value)) if value > 0 else Decimal("0.00")

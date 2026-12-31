@@ -2,10 +2,17 @@
 
 from decimal import Decimal, ROUND_HALF_UP
 
-from ..rounding import round_tax
+from ..data.schema import QpipParams
+from ..rounding import round_quebec_contribution, round_tax
 
 ZERO = Decimal(0)
 BASIC_PERSONAL_AMOUNT = Decimal("18952")
+
+
+def calc_qpip_period(earnings: Decimal, qpip: QpipParams, ytd: Decimal) -> Decimal:
+    """Employee premium on QPIP-eligible pay, TP-1015.F-V §4.1."""
+    remaining = qpip.max_employee_premium - ytd
+    return round_quebec_contribution(min(remaining, earnings * qpip.employee_rate))
 
 
 def _rate_and_constant(income: Decimal) -> tuple[Decimal, Decimal]:
