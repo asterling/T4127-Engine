@@ -67,6 +67,7 @@ class CppParams:
     yampe: Decimal            # Year's Additional Maximum Pensionable Earnings
     second_additional_rate: Decimal
     max_second_additional: Decimal
+    is_qpp: bool = False  # Québec has a minimum positive contribution
 
 
 @dataclass

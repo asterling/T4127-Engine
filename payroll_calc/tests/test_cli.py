@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+from decimal import Decimal
 
 import pytest
 
@@ -80,7 +81,7 @@ class TestCliBasicCalculation:
 
 
 class TestCliAllProvinces:
-    @pytest.mark.parametrize("prov", ["AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "SK", "YT"])
+    @pytest.mark.parametrize("prov", ["AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "QC", "SK", "YT"])
     def test_province_weekly(self, prov):
         rc, out, _ = run_cli("calculate", "--gross", "2000", "--province", prov, "--period", "52", "--json")
         assert rc == 0
@@ -89,7 +90,7 @@ class TestCliAllProvinces:
         assert float(data["federal_tax"]) > 0
         assert float(data["provincial_tax"]) >= 0
 
-    @pytest.mark.parametrize("prov", ["AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "SK", "YT"])
+    @pytest.mark.parametrize("prov", ["AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "QC", "SK", "YT"])
     def test_province_monthly(self, prov):
         rc, out, _ = run_cli("calculate", "--gross", "8000", "--province", prov, "--period", "12", "--json")
         assert rc == 0
@@ -101,6 +102,44 @@ class TestCliAllProvinces:
         assert rc == 0
         data = json.loads(out)
         assert data["federal_tax"] == "81.61"
+
+
+class TestCliQuebec:
+    args = ("calculate", "--province", "qc", "--period", "52", "--gross", "1000")
+
+    def test_json_quebec_contributions(self):
+        rc, out, err = run_cli(*self.args, "--qpip-insurable-earnings", "800", "--json")
+        assert rc == 0, err
+        data = json.loads(out)
+        assert data["qpp"] == "58.76"
+        assert data["qpip"] == "3.44"
+        assert data["ei"] == "13.00"
+        assert Decimal(data["cpp"]) == Decimal(data["cpp2"]) == Decimal(data["qpp2"]) == 0
+
+    def test_pay_and_tax_include_bonus_exactly_once(self):
+        args = (*self.args, "--bonus", "500", "--rpp", "25", "--union-dues", "10",
+                "--bonus-deductions", "40", "--quebec-claim-amount", "20000")
+        rc, out, err = run_cli(*args, "--json")
+        assert rc == 0, err
+        data = json.loads(out)
+        assert Decimal(data["bonus_tax"]) == Decimal(data["quebec_bonus_tax"]) + Decimal(data["federal_bonus_tax"])
+        rc, out, err = run_cli(*args)
+        assert rc == 0, err
+        assert "QPP:" in out and "QPIP:" in out and "CPP:" not in out
+        assert "Federal bonus tax:" in out and "Québec bonus tax:" in out
+        assert "QC claim $20,000.00" in out
+        net = Decimal("1500") - Decimal("75") - Decimal(data["total_deductions"])
+        assert out.strip().endswith(f"{net:,.2f}")
+
+    def test_invalid_quebec_claim(self):
+        rc, _, err = run_cli(*self.args, "--prov-cc", "2")
+        assert rc != 0
+        assert "Traceback" not in err
+
+    def test_quebec_comparison_directs_to_webras(self):
+        rc, _, err = run_cli("compare", "1000", "QC", "52")
+        assert rc != 0
+        assert "WebRAS" in err
 
 
 # ── All pay periods ──────────────────────────────────────────────────

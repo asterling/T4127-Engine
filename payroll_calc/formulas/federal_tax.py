@@ -10,8 +10,9 @@ ZERO = Decimal(0)
 def _find_bracket(A: Decimal, brackets: list[TaxBracket]) -> TaxBracket:
     """Find the applicable tax bracket for annual taxable income A."""
     applicable = brackets[0]
+    # T4032QC chart 1 lists the last dollar of the preceding bracket.
     for bracket in brackets:
-        if A >= bracket.threshold:
+        if A > bracket.threshold:
             applicable = bracket
         else:
             break

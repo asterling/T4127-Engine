@@ -38,6 +38,8 @@ def generate_t4032_table(
     Returns:
         CSV string with columns: From, Less than, CC0, CC1, ..., CC10
     """
+    if province == Province.QC and table_type != "federal":
+        raise ValueError("Québec has no CRA provincial claim-code table. Use TP-1015.TI-V.")
     P = pay_period.value
     step = TABLE_STEP_SIZE[pay_period]
     p_dec = Decimal(P)
@@ -68,7 +70,7 @@ def generate_t4032_table(
                 P=P,
                 province=province,
                 federal_claim_code=cc,
-                provincial_claim_code=cc,
+                provincial_claim_code=1 if province == Province.QC else cc,
                 cra=cra,
             )
             if table_type == "federal":

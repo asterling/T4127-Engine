@@ -10,7 +10,7 @@ CRA_DATA_PATH = Path(__file__).parent / "cra_data" / str(YEAR) / "csvs"
 
 
 class Province(str, Enum):
-    """Canadian provinces and territories (excluding Quebec for provincial tax)."""
+    """Canadian provinces and territories."""
     AB = "AB"
     BC = "BC"
     MB = "MB"
@@ -21,6 +21,7 @@ class Province(str, Enum):
     NU = "NU"
     ON = "ON"
     PE = "PE"
+    QC = "QC"
     SK = "SK"
     YT = "YT"
 

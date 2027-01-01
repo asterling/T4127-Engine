@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Optional
 
 from ..config import (
-    CRA_DATA_PATH, YR, Province, PROVINCE_TO_CRA_CODE, TABLE81_CODE_TO_PROVINCE,
+    CRA_DATA_PATH, YR, PROVINCE_TO_CRA_CODE, TABLE81_CODE_TO_PROVINCE,
 )
 from .schema import (
     CraData, JurisdictionParams, TaxBracket, V1Tier, ClaimCode,
@@ -218,8 +218,9 @@ def _load_cpp(data_path: Path) -> tuple[CppParams, CppParams]:
     cpp_scnd = scnd[2]
     qpp_scnd = scnd[3]
 
-    def _build(ttl_row, br_row, addntl_row, scnd_row) -> CppParams:
+    def _build(ttl_row, br_row, addntl_row, scnd_row, *, is_qpp=False) -> CppParams:
         return CppParams(
+            is_qpp=is_qpp,
             ympe=_parse_decimal(ttl_row[1]),
             basic_exemption=_parse_decimal(ttl_row[2]),
             ymce=_parse_decimal(ttl_row[3]),
@@ -234,7 +235,9 @@ def _load_cpp(data_path: Path) -> tuple[CppParams, CppParams]:
             max_second_additional=_parse_decimal(scnd_row[5]),
         )
 
-    return _build(cpp_ttl, cpp_br, cpp_addntl, cpp_scnd), _build(qpp_ttl, qpp_br, qpp_addntl, qpp_scnd)
+    cpp = _build(cpp_ttl, cpp_br, cpp_addntl, cpp_scnd)
+    qpp = _build(qpp_ttl, qpp_br, qpp_addntl, qpp_scnd, is_qpp=True)
+    return cpp, qpp
 
 
 def _load_ei(data_path: Path) -> tuple[EiParams, EiParams]:
@@ -289,8 +292,8 @@ def load_cra_data(data_path: Path = CRA_DATA_PATH) -> CraData:
     )
 
     # Claim codes - provincial
-    for prov in Province:
-        cra_code = PROVINCE_TO_CRA_CODE[prov]
+    # Québec uses TP-1015.3-V amounts, with no CRA provincial claim CSV.
+    for prov, cra_code in PROVINCE_TO_CRA_CODE.items():
         data.provincial_claim_codes[prov.value] = _load_claim_codes(
             data_path / f"cc-{cra_code}-01-{YR}e.csv"
         )

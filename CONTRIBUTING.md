@@ -70,7 +70,7 @@ python -m pytest payroll_calc/tests/test_t4032_exhaustive.py -v
 - Keep PRs focused — one feature or fix per PR
 - Include tests for new functionality
 - Update the README if your change affects setup, usage, or features
-- For payroll calculation changes, validate against CRA's PDOC (Payroll Deductions Online Calculator)
+- For payroll calculation changes, validate against CRA's PDOC or the applicable official examples. For Québec provincial deductions use Revenu Québec TP-1015.F-V and WebRAS.
 
 ## Code Style
 
@@ -80,7 +80,7 @@ python -m pytest payroll_calc/tests/test_t4032_exhaustive.py -v
 
 ## Areas Where Help Is Especially Welcome
 
-- **Quebec payroll support** — Revenu Quebec tax formulas (TP-1015.3), QPP, QPIP, RL-1 slips
+- **Québec payroll** — interprovincial transfers, special exemptions and RL-1 slips
 - **Garnishment handling** — court-ordered wage garnishments with CRA priority rules
 - **Test coverage** — Selenium tests for onboarding flow, additional PDOC validation scenarios
 - **Documentation** — user guides, API docs, architecture decision records

@@ -1,42 +1,29 @@
 """
-Download all CRA payroll deduction data for the current year.
+Download all CRA payroll deduction data for the supported tax year.
 
 Sources:
   - T4127 (Payroll Deductions Formulas): CSVs with rates, thresholds, claim codes
   - T4127 PDF: master formulas document for computer programs
   - T4032ON (Ontario Payroll Deductions Tables): PDFs with pre-computed lookup tables
 
-All files are saved into ./cra_data/{year}/
+All files are saved alongside the package in cra_data/{year}/
 """
 
 import requests
-import datetime
 import sys
 from pathlib import Path
 
-YEAR = datetime.date.today().year
-YR = str(YEAR)[2:]  # e.g. "26"
+if __package__:
+    from .config import CRA_DATA_PATH, PROVINCE_TO_CRA_CODE, YEAR, YR
+else:  # Direct invocation of download_cra.py
+    from config import CRA_DATA_PATH, PROVINCE_TO_CRA_CODE, YEAR, YR
 
 # ── URL bases ──────────────────────────────────────────────────────────
 T4127_CSV_BASE = "https://www.canada.ca/content/dam/cra-arc/formspubs/pub/t4127-jan"
 T4032_PDF_BASE = f"https://www.canada.ca/content/dam/cra-arc/migration/cra-arc/tx/bsnss/tpcs/pyrll/t4032/{YEAR}"
 
 # ── Province codes (as used in CRA CSV filenames) ─────────────────────
-PROVINCE_CODES = [
-    "fd",   # Federal
-    "ab",   # Alberta
-    "bc",   # British Columbia
-    "mb",   # Manitoba
-    "nb",   # New Brunswick
-    "nl",   # Newfoundland & Labrador
-    "ns",   # Nova Scotia
-    "nt",   # Northwest Territories
-    "nv",   # Nunavut (CRA uses 'nv', not 'nu')
-    "on",   # Ontario
-    "pei",  # Prince Edward Island (CRA uses 'pei', not 'pe')
-    "sk",   # Saskatchewan
-    "yt",   # Yukon
-]
+PROVINCE_CODES = ["fd", *PROVINCE_TO_CRA_CODE.values()]
 
 # ── CSV file list ─────────────────────────────────────────────────────
 # Claim code tables (one per jurisdiction)
@@ -94,8 +81,8 @@ def download_file(url: str, dest: Path) -> bool:
 
 
 def download_all():
-    data_dir = Path("cra_data") / str(YEAR)
-    csv_dir = data_dir / "csvs"
+    csv_dir = CRA_DATA_PATH
+    data_dir = csv_dir.parent
     pdf_dir = data_dir / "pdfs"
     csv_dir.mkdir(parents=True, exist_ok=True)
     pdf_dir.mkdir(parents=True, exist_ok=True)

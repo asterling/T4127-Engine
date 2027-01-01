@@ -1,12 +1,20 @@
-"""Chapter 6 — CPP/CPP2 contribution formulas."""
+"""CPP and QPP contributions under T4127 ch. 6 and TP-1015.F-V §3.1."""
 
 from decimal import Decimal
 
 from ..data.schema import CppParams
-from ..rounding import round_tax, truncate_2dp
+from ..rounding import round_tax, round_quebec_contribution, truncate_2dp
 
 ZERO = Decimal(0)
 TWELVE = Decimal(12)
+
+
+def _contribution_limit(maximum: Decimal, months: Decimal, is_qpp: bool) -> Decimal:
+    # Round the prorated QPP cap once. Otherwise a fractional balance could
+    # trigger the minimum penny on every pay after the cap is exhausted.
+    if is_qpp:
+        return round_tax(maximum * months / TWELVE)
+    return maximum * (months / TWELVE)
 
 
 def calc_cpp_period(
@@ -36,12 +44,12 @@ def calc_cpp_period(
     basic_exemption_period = truncate_2dp(cpp.basic_exemption / p)
 
     # Total contribution (base + first additional combined)
-    max_annual = cpp.max_total * (pm / TWELVE)
+    max_annual = _contribution_limit(cpp.max_total, pm, cpp.is_qpp)
     C = min(
         max(ZERO, max_annual - D),
         max(ZERO, cpp.total_rate * (pi - basic_exemption_period)),
     )
-    C = round_tax(C)
+    C = round_quebec_contribution(C) if cpp.is_qpp else round_tax(C)
 
     # Base portion for K2 credit: C * (base_rate / total_rate)
     # T4127: "no rounding on this division"
@@ -78,15 +86,12 @@ def calc_cpp2_period(
     # W = greater of PIYTD and YMPE*(PM/12)
     W = max(piytd, cpp.ympe * (pm / TWELVE))
 
-    max_annual_c2 = cpp.max_second_additional * (pm / TWELVE)
-
+    max_annual_c2 = _contribution_limit(cpp.max_second_additional, pm, cpp.is_qpp)
     C2 = min(
         max(ZERO, max_annual_c2 - D2),
         max(ZERO, (piytd + pi - W) * cpp.second_additional_rate),
     )
-    C2 = round_tax(C2)
-
-    return C2
+    return round_quebec_contribution(C2) if cpp.is_qpp else round_tax(C2)
 
 
 def calc_f5(C: Decimal, C2: Decimal, cpp: CppParams) -> Decimal:

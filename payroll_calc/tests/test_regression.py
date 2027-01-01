@@ -81,8 +81,10 @@ class TestDataLoader:
         assert ei.employee_rate == D("0.0163")
         assert ei.max_employee_premium == D("1123.07")
 
-    def test_all_provinces_loaded(self, cra):
-        for prov in Province:
+    def test_cra_provinces_loaded(self, cra):
+        # Québec never publishes a provincial T4127 claim-code table.
+        assert "QC" not in cra.provincial_claim_codes
+        for prov in set(Province) - {Province.QC}:
             assert prov.value in cra.provinces, f"Missing province: {prov.value}"
             assert len(cra.provinces[prov.value].brackets) >= 3
             assert prov.value in cra.provincial_claim_codes
